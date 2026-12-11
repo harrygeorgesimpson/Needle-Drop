@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#14121f">
+<title>Needle Drop</title>
+<style>
+  :root { --bg:#14121f; --fg:#f4f1ea; --muted:#a29fb5; --accent:#ffb84d; --accent2:#ff5d73; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body { background: radial-gradient(circle at 50% 30%, #2a2440 0%, var(--bg) 70%); color:var(--fg);
+         font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; }
+  h1 { font-size:14px; letter-spacing:.3em; text-transform:uppercase; color:var(--muted); font-weight:600; margin:0 0 32px; }
+  #play { position:relative; width:220px; height:220px; border-radius:50%; border:none; cursor:pointer; padding:0;
+          background: repeating-radial-gradient(circle, #1d1a2b 0 3px, #24203a 3px 5px); box-shadow: 0 20px 50px rgba(0,0,0,.5); }
+  #play:disabled { opacity:.5; cursor:default; }
+  #play .label { position:absolute; inset:60px; border-radius:50%; background:linear-gradient(135deg,var(--accent),var(--accent2));
+                 display:flex; align-items:center; justify-content:center; }
+  #play svg.icon { width:44px; height:44px; fill:#14121f; }
+  #play svg.ring { position:absolute; inset:0; transform:rotate(-90deg); }
+  #play svg.ring circle { fill:none; stroke:var(--accent); stroke-width:5; stroke-linecap:round; }
+  .spin { animation: spin 3s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #status { min-height:1.4em; margin:24px 0 8px; color:var(--muted); font-size:15px; }
+  button.secondary { background:transparent; color:var(--fg); border:1.5px solid #4a4566; border-radius:999px;
+                     padding:12px 26px; font-size:16px; cursor:pointer; margin:6px; }
+  button.secondary:active { background:#2a2440; }
+  #answer { display:none; margin-top:20px; max-width:340px; }
+  #answer img { width:140px; height:140px; border-radius:10px; box-shadow:0 10px 30px rgba(0,0,0,.5); }
+  #answer .year { font-size:56px; font-weight:800; color:var(--accent); line-height:1; margin:16px 0 6px; }
+  #answer .title { font-size:22px; font-weight:700; }
+  #answer .artist { font-size:17px; color:var(--muted); margin-top:4px; }
+  #answer .links { margin-top:16px; font-size:14px; }
+  #answer .links a { color:var(--fg); margin:0 8px; }
+  .hint { color:var(--muted); font-size:13px; margin-top:28px; max-width:320px; line-height:1.5; }
+</style>
+</head>
+<body>
+  <h1>Needle Drop</h1>
+
+  <button id="play" disabled aria-label="Play">
+    <svg class="ring" viewBox="0 0 220 220"><circle id="ringc" cx="110" cy="110" r="104" stroke-dasharray="653.5" stroke-dashoffset="653.5"/></svg>
+    <span class="label"><svg class="icon" id="icon" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+  </button>
+
+  <div id="status">Finding the song…</div>
+
+  <div id="controls" style="display:none">
+    <button class="secondary" id="reveal">Reveal</button>
+    <button class="secondary" id="other" style="display:none">Try another source</button>
+  </div>
+
+  <div id="answer">
+    <img id="art" alt="" hidden>
+    <div class="year" id="a-year"></div>
+    <div class="title" id="a-title"></div>
+    <div class="artist" id="a-artist"></div>
+    <div class="links" id="a-links"></div>
+  </div>
+
+  <p class="hint" id="hint">Place the card on your timeline before you reveal it.</p>
+
+  <audio id="audio" preload="auto"></audio>
+
+<script src="card-code.js"></script>
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var audio = $("audio"), playBtn = $("play"), statusEl = $("status");
+  var PLAY = '<path d="M8 5v14l11-7z"/>', PAUSE = '<path d="M6 5h4v14H6zM14 5h4v14h-4z"/>';
+  var card = null, track = null, sources = [], sourceIndex = 0;
+
+  function setStatus(t) { statusEl.textContent = t; }
+
+  // ---- read the card ----
+  var params = new URLSearchParams(location.search);
+  var code = params.get("c") || location.hash.replace(/^#/, "");
+  try { if (code) card = CardCode.decode(code); } catch (e) { card = null; }
+  if (!card || !card.title) {
+    setStatus("Scan a Needle Drop card to play a song.");
+    $("hint").hidden = true;
+    return;
+  }
+
+  // ---- JSONP (works without CORS on both iTunes and Deezer) ----
+  var n = 0;
+  function jsonp(url, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var name = "__nd_cb" + (n++) + "_" + Date.now();
+      var s = document.createElement("script"), done = false;
+      var timer = setTimeout(function () { finish(); reject(new Error("timeout")); }, timeoutMs || 8000);
+      function finish() { done = true; clearTimeout(timer); delete window[name]; s.remove(); }
+      window[name] = function (data) { if (!done) { finish(); resolve(data); } };
+      s.onerror = function () { if (!done) { finish(); reject(new Error("network")); } };
+      s.src = url + (url.indexOf("?") < 0 ? "?" : "&") + "callback=" + name;
+      document.head.appendChild(s);
+    });
+  }
+
+  // ---- picking the right result ----
+  function norm(s) {
+    return (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+      .replace(/\(.*?\)|\[.*?\]/g, " ").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  var BAD = /karaoke|tribute|cover|instrumental|re-?recorded|in the style of|made famous|8-bit|lullaby|piano version|workout/i;
+  function score(artist, title, extra) {
+    var s = 0, ca = norm(card.artist), ct = norm(card.title) || norm(card.title.replace(/[()]/g, ""));
+    var ra = norm(artist), rt = norm(title);
+    if (ra === ca) s += 4; else if (ra.indexOf(ca) >= 0 || ca.indexOf(ra) >= 0) s += 2;
+    if (rt === ct) s += 4; else if (rt.indexOf(ct) >= 0 || ct.indexOf(rt) >= 0) s += 2;
+    if (BAD.test(title + " " + artist + " " + (extra || ""))) s -= 6;
+    if (/\blive\b|remix|edit\)|mix\)|acoustic|demo/i.test(title)) s -= 2;
+    return s;
+  }
+  function best(list) {
+    list = list.filter(function (t) { return t.preview; });
+    list.forEach(function (t) { t.score = score(t.artist, t.title, t.album); });
+    list.sort(function (a, b) { return b.score - a.score; });
+    return list.length && list[0].score >= 4 ? list[0] : null;
+  }
+
+  // ---- sources: preview URLs expire, so we always ask fresh at scan time ----
+  var country = ((navigator.language || "").split("-")[1] || "US").toUpperCase();
+  function fromItunes(item) {
+    return { title: item.trackName, artist: item.artistName, album: item.collectionName, preview: item.previewUrl,
+             art: (item.artworkUrl100 || "").replace("100x100", "300x300"), link: item.trackViewUrl, source: "Apple Music" };
+  }
+  function itunes() {
+    if (card.itunes) {
+      return jsonp("https://itunes.apple.com/lookup?id=" + encodeURIComponent(card.itunes) + "&country=" + country)
+        .then(function (d) { return d.results && d.results[0] ? fromItunes(d.results[0]) : null; });
+    }
+    var term = encodeURIComponent(card.artist + " " + card.title.replace(/[()]/g, ""));
+    return jsonp("https://itunes.apple.com/search?media=music&entity=song&limit=25&country=" + country + "&term=" + term)
+      .then(function (d) { return best((d.results || []).map(fromItunes)); });
+  }
+  function fromDeezer(t) {
+    return { title: t.title, artist: t.artist && t.artist.name, album: t.album && t.album.title, preview: t.preview,
+             art: t.album && t.album.cover_medium, link: t.link, source: "Deezer" };
+  }
+  function deezer() {
+    if (card.deezer) {
+      return jsonp("https://api.deezer.com/track/" + encodeURIComponent(card.deezer) + "?output=jsonp")
+        .then(function (t) { return t && t.preview ? fromDeezer(t) : null; });
+    }
+    var q = encodeURIComponent('artist:"' + card.artist + '" track:"' + card.title.replace(/[()"]/g, "") + '"');
+    return jsonp("https://api.deezer.com/search?output=jsonp&limit=25&q=" + q)
+      .then(function (d) {
+        var hit = best((d.data || []).map(fromDeezer));
+        if (hit) return hit;
+        // looser search if the strict one found nothing
+        return jsonp("https://api.deezer.com/search?output=jsonp&limit=25&q=" + encodeURIComponent(card.artist + " " + card.title))
+          .then(function (d2) { return best((d2.data || []).map(fromDeezer)); });
+      });
+  }
+  sources = [itunes, deezer];
+
+  function load() {
+    if (sourceIndex >= sources.length) {
+      setStatus("Couldn't find a preview for this card. Check your connection and scan again.");
+      $("controls").style.display = ""; $("other").style.display = "none";
+      return;
+    }
+    setStatus("Finding the song…");
+    playBtn.disabled = true;
+    sources[sourceIndex]().then(function (t) {
+      if (!t) throw new Error("no match");
+      track = t;
+      audio.src = t.preview;
+      audio.load();
+      playBtn.disabled = false;
+      setStatus("Tap to play");
+      $("controls").style.display = "";
+      $("other").style.display = sourceIndex + 1 < sources.length ? "" : "none";
+    }).catch(function () { sourceIndex++; load(); });
+  }
+
+  // ---- player ----
+  playBtn.addEventListener("click", function () {
+    if (audio.paused) audio.play().catch(function () { setStatus("Couldn't start playback. Tap again."); });
+    else audio.pause();
+  });
+  audio.addEventListener("play", function () { $("icon").innerHTML = PAUSE; setStatus("Playing…"); playBtn.querySelector(".label").classList.add("spin"); });
+  audio.addEventListener("pause", function () { $("icon").innerHTML = PLAY; playBtn.querySelector(".label").classList.remove("spin"); if (!audio.ended) setStatus("Paused"); });
+  audio.addEventListener("ended", function () { audio.currentTime = 0; setStatus("Tap to hear it again"); });
+  audio.addEventListener("error", function () { if (track) { sourceIndex++; track = null; load(); } });
+  audio.addEventListener("timeupdate", function () {
+    var p = audio.duration ? audio.currentTime / audio.duration : 0;
+    $("ringc").setAttribute("stroke-dashoffset", 653.5 * (1 - p));
+  });
+
+  $("other").addEventListener("click", function () { audio.pause(); sourceIndex++; load(); });
+
+  $("reveal").addEventListener("click", function () {
+    $("reveal").style.display = "none"; $("other").style.display = "none"; $("hint").hidden = true;
+    $("a-year").textContent = card.year || "";
+    $("a-title").textContent = card.title;
+    $("a-artist").textContent = card.artist;
+    if (track && track.art) { $("art").src = track.art; $("art").hidden = false; }
+    var q = encodeURIComponent(card.artist + " " + card.title);
+    function addLink(href, text) {
+      var a = document.createElement("a");
+      a.href = href; a.textContent = text; a.target = "_blank"; a.rel = "noopener";
+      $("a-links").appendChild(a);
+    }
+    addLink("https://open.spotify.com/search/" + q, "Open in Spotify");
+    if (track && /^https:\/\//.test(track.link || "")) addLink(track.link, track.source);
+    $("answer").style.display = "block";
+  });
+
+  load();
+})();
+</script>
+</body>
+</html>

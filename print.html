@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Needle Drop – print cards</title>
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Helvetica Neue", Arial, "Liberation Sans", sans-serif; background: #ddd; }
+  .bar { padding: 12px 16px; background: #14121f; color: #fff; font-size: 14px; line-height: 1.5; }
+  .bar code { background: #2a2440; padding: 1px 5px; border-radius: 3px; }
+  .bar .warn { color: #ffb84d; font-weight: 700; }
+  .bar button { font-size: 14px; padding: 6px 14px; margin-left: 8px; }
+  .page { width: 210mm; height: 297mm; background: #fff; margin: 10mm auto; position: relative;
+          display: grid; grid-template-columns: repeat(3, 60mm); grid-auto-rows: 60mm;
+          justify-content: center; align-content: center; page-break-after: always; break-after: page; }
+  .page .side { position: absolute; top: 8mm; left: 0; right: 0; text-align: center; font-size: 8pt; color: #999; }
+  .card { width: 60mm; height: 60mm; border: 0.2mm dashed #bbb; position: relative; overflow: hidden;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .front .qr { width: 42mm; height: 42mm; }
+  .front .qr svg { width: 100%; height: 100%; display: block; }
+  .front .brand { font-size: 7.5pt; letter-spacing: .3em; text-transform: uppercase; font-weight: 700; margin-top: 2.5mm; color: #14121f; }
+  .front .num { position: absolute; bottom: 2mm; right: 3mm; font-size: 6pt; color: #aaa; }
+  .back { color: #fff; padding: 5mm; }
+  .back .artist { font-size: 10pt; font-weight: 600; line-height: 1.2; }
+  .back .year { font-size: 34pt; font-weight: 800; line-height: 1; margin: 3mm 0; letter-spacing: -0.02em; }
+  .back .title { font-size: 10pt; font-style: italic; line-height: 1.2; }
+  .back .num { position: absolute; bottom: 2mm; right: 3mm; font-size: 6pt; opacity: .6; }
+  .empty { border-color: transparent; }
+  @media print {
+    body { background: #fff; }
+    .bar { display: none; }
+    .page { margin: 0; }
+    .page .side { display: none; }
+    * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div id="pages"></div>
+
+<script src="qrcode.js"></script>
+<script src="card-code.js"></script>
+<script src="songs.js"></script>
+<script>
+(function () {
+  var COLS = 3, ROWS = 4, PER = COLS * ROWS;
+  var params = new URLSearchParams(location.search);
+  // Where the QR codes point. Defaults to the folder this page is served from.
+  var base = params.get("base") || location.href.split(/[?#]/)[0].replace(/[^/]*$/, "");
+  if (!/\/$/.test(base) && !/\.html$/.test(base)) base += "/";
+
+  var bar = document.getElementById("bar");
+  var ok = /^https:\/\//.test(base);
+  bar.innerHTML = (ok ? "" : '<span class="warn">QR codes would point to a local file. Open this page from your hosted site, or add ?base=https://your-site/ to the address. </span>')
+    + "Cards point to <code></code> · " + SONGS.length + " songs · Print double-sided, flip on long edge, at 100% scale."
+    + ' <button onclick="print()">Print</button>';
+  bar.querySelector("code").textContent = base;
+
+  var DECADE = { 1950: "#7a4b94", 1960: "#d1495b", 1970: "#e07a1f", 1980: "#2b7bb9",
+                 1990: "#2a9d8f", 2000: "#5b5bd6", 2010: "#c2416c", 2020: "#2f6b3a" };
+  function color(y) { return DECADE[Math.floor(y / 10) * 10] || "#444"; }
+
+  function qrSvg(text) {
+    var qr = qrcode(0, "M");
+    qr.addData(text); qr.make();
+    return qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+  }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  var pages = document.getElementById("pages");
+  for (var start = 0; start < SONGS.length; start += PER) {
+    var chunk = SONGS.slice(start, start + PER);
+    var front = el("div", "page"), back = el("div", "page");
+    front.appendChild(el("div", "side", "Fronts, sheet " + (start / PER + 1)));
+    back.appendChild(el("div", "side", "Backs, sheet " + (start / PER + 1) + " (mirrored for double-sided printing)"));
+    var backCells = [];
+    for (var i = 0; i < PER; i++) {
+      var s = chunk[i], f;
+      if (!s) { front.appendChild(el("div", "card empty")); backCells[i] = el("div", "card empty"); continue; }
+      var num = start + i + 1;
+      f = el("div", "card front");
+      var q = el("div", "qr"); q.innerHTML = qrSvg(base + "?c=" + CardCode.encode(s));
+      f.appendChild(q); f.appendChild(el("div", "brand", "Needle Drop")); f.appendChild(el("div", "num", "#" + num));
+      front.appendChild(f);
+      var b = el("div", "card back"); b.style.background = color(s.year);
+      b.appendChild(el("div", "artist", s.artist)); b.appendChild(el("div", "year", s.year));
+      b.appendChild(el("div", "title", s.title)); b.appendChild(el("div", "num", "#" + num));
+      backCells[i] = b;
+    }
+    // mirror each row so the back lines up with its front when flipped on the long edge
+    for (var r = 0; r < ROWS; r++) for (var c = COLS - 1; c >= 0; c--) back.appendChild(backCells[r * COLS + c]);
+    pages.appendChild(front); pages.appendChild(back);
+  }
+})();
+</script>
+</body>
+</html>
