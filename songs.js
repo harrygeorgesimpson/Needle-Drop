@@ -32,5 +32,24 @@ window.SONGS = [
   { artist: "Ed Sheeran", title: "Shape of You", year: 2017 },
   { artist: "Billie Eilish", title: "bad guy", year: 2019 },
   { artist: "The Weeknd", title: "Blinding Lights", year: 2019 },
-  { artist: "Harry Styles", title: "As It Was", year: 2022 }
+  { artist: "Harry Styles", title: "As It Was", year: 2022 },
+  // added later: cards #31 onwards
+  { artist: "Robbie Williams", title: "Angels", year: 1997 },
+  { artist: "Robbie Williams", title: "Let Me Entertain You", year: 1998 },
+  { artist: "Robbie Williams", title: "Rock DJ", year: 2000 },
+  { artist: "ABBA", title: "Waterloo", year: 1974 },
+  { artist: "ABBA", title: "Mamma Mia", year: 1975 },
+  { artist: "ABBA", title: "Gimme! Gimme! Gimme! (A Man After Midnight)", year: 1979 },
+  { artist: "Arctic Monkeys", title: "I Bet You Look Good on the Dancefloor", year: 2005 },
+  { artist: "Arctic Monkeys", title: "Fluorescent Adolescent", year: 2007 },
+  { artist: "Arctic Monkeys", title: "Do I Wanna Know?", year: 2013 },
+  { artist: "King Gizzard & the Lizard Wizard", title: "Cellophane", year: 2014 },
+  { artist: "King Gizzard & the Lizard Wizard", title: "Robot Stop", year: 2016 },
+  { artist: "King Gizzard & the Lizard Wizard", title: "Gila Monster", year: 2022 },
+  { artist: "Candi Staton", title: "Young Hearts Run Free", year: 1976 },
+  { artist: "Candi Staton", title: "Nights on Broadway", year: 1977 },
+  { artist: "The Ronettes", title: "Be My Baby", year: 1963 },
+  { artist: "The Beach Boys", title: "Good Vibrations", year: 1966 },
+  { artist: "Kate Bush", title: "Running Up That Hill (A Deal with God)", year: 1985 },
+  { artist: "Dua Lipa", title: "Levitating", year: 2020 }
 ];

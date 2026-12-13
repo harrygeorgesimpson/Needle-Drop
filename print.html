@@ -73,12 +73,14 @@
   }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
+  // ?from=31 prints only cards 31 onwards (to add new cards to a printed set)
+  var first = Math.max(1, parseInt(params.get("from") || "1", 10)) - 1;
   var pages = document.getElementById("pages");
-  for (var start = 0; start < SONGS.length; start += PER) {
+  for (var start = first; start < SONGS.length; start += PER) {
     var chunk = SONGS.slice(start, start + PER);
     var front = el("div", "page"), back = el("div", "page");
-    front.appendChild(el("div", "side", "Fronts, sheet " + (start / PER + 1)));
-    back.appendChild(el("div", "side", "Backs, sheet " + (start / PER + 1) + " (mirrored for double-sided printing)"));
+    front.appendChild(el("div", "side", "Fronts, sheet " + ((start - first) / PER + 1)));
+    back.appendChild(el("div", "side", "Backs, sheet " + ((start - first) / PER + 1) + " (mirrored for double-sided printing)"));
     var backCells = [];
     for (var i = 0; i < PER; i++) {
       var s = chunk[i], f;
